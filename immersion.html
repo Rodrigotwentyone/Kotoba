@@ -150,6 +150,7 @@ textarea{min-height:92px;resize:vertical;font-family:var(--jp)}
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 const SAVE_KEY = 'kotoba_immersion_words';
+const SUBS_API = 'https://deploysubs.duccio-grassi1999.workers.dev/';
 let player = null, ytReady = false, currentVid = 'aqz-KE-bpKQ';
 let cues = [], activeIdx = -1, modalCue = null;
 
@@ -380,7 +381,27 @@ $('mAnalyze').onclick = async () => {
   }catch(e){ $('mOut').textContent = 'Errore AI: ' + e.message; }
 };
 
-$('loadVid').onclick = () => loadVideo(extractVideoId($('ytUrl').value));
+$('loadVid').onclick = async () => {
+  const id = extractVideoId($('ytUrl').value);
+  loadVideo(id);
+  if (!id || !SUBS_API || SUBS_API.includes('INSERISCI_URL_WORKER')) return;
+  setStatus('Scarico i sottotitoli da YouTube…');
+  try {
+    const res = await fetch(SUBS_API + '?id=' + encodeURIComponent(id) + '&lang=ja');
+    const data = await res.json();
+    if (!res.ok || !Array.isArray(data.cues) || !data.cues.length) {
+      setStatus(data.error || 'Nessun sottotitolo disponibile per questo video.');
+      return;
+    }
+    cues = data.cues;
+    activeIdx = -1;
+    renderSubs();
+    setActive(0);
+    setStatus('✅ ' + cues.length + ' righe caricate (' + (data.lang || 'ja') + '). Premi ✨ Traduci righe con AI per l\'italiano.');
+  } catch (e) {
+    setStatus('Errore recupero sottotitoli: ' + e.message);
+  }
+};
 $('toggleSubBox').onclick = () => {
   const b = $('subBox'); b.style.display = b.style.display==='none' ? 'flex' : 'none';
 };
