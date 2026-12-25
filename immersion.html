@@ -384,7 +384,7 @@ $('mAnalyze').onclick = async () => {
 $('loadVid').onclick = async () => {
   const id = extractVideoId($('ytUrl').value);
   loadVideo(id);
-  if (!id || !SUBS_API || SUBS_API.includes('INSERISCI_URL_WORKER')) return;
+  if (!id) return;
   setStatus('Scarico i sottotitoli da YouTube…');
   try {
     const res = await fetch(SUBS_API + '?id=' + encodeURIComponent(id) + '&lang=ja');
@@ -397,7 +397,7 @@ $('loadVid').onclick = async () => {
     activeIdx = -1;
     renderSubs();
     setActive(0);
-    setStatus('✅ ' + cues.length + ' righe caricate (' + (data.lang || 'ja') + '). Premi ✨ Traduci righe con AI per l\'italiano.');
+    setStatus('✅ ' + cues.length + ' righe caricate.');
   } catch (e) {
     setStatus('Errore recupero sottotitoli: ' + e.message);
   }
