@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kotoba Immersion</title>
+<style>
+:root{
+  --bg:#f4f6fb;--card:#fff;--ink:#0f172a;--muted:#64748b;
+  --line:#dbe2ef;--ai:#27408b;--ai2:#e9eef8;--ok:#15803d;
+  --jp:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  padding:calc(12px + env(safe-area-inset-top,0px)) 12px calc(28px + env(safe-area-inset-bottom,0px));
+}
+.wrap{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header h1{margin:0;font-size:1.15rem}
+.btn,a.btn{
+  border:1.5px solid var(--line);background:var(--card);color:var(--ink);
+  border-radius:12px;padding:8px 12px;font-weight:600;font-size:.86rem;
+  cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px;white-space:nowrap
+}
+.btn.pri{background:var(--ai);border-color:var(--ai);color:#fff}
+.btn.sm{padding:5px 9px;font-size:.78rem;border-radius:9px}
+.card{
+  background:var(--card);border:1px solid var(--line);border-radius:18px;
+  padding:12px;box-shadow:0 4px 14px rgba(15,23,42,.05);display:flex;flex-direction:column;gap:10px
+}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input[type=text],textarea{
+  width:100%;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;
+  font-size:.95rem;font-family:inherit;background:#fff;color:var(--ink)
+}
+textarea{min-height:92px;resize:vertical;font-family:var(--jp)}
+.player-wrap{
+  position:relative;width:100%;aspect-ratio:16/9;background:#000;
+  border-radius:14px;overflow:hidden
+}
+.player-wrap #ytPlayer{width:100%;height:100%}
+.now-box{
+  background:var(--ai2);border:1.5px solid #cbd7f0;border-radius:14px;
+  padding:12px;text-align:center;min-height:76px;display:flex;flex-direction:column;justify-content:center;gap:4px
+}
+.now-jp{font-family:var(--jp);font-size:1.25rem;font-weight:700;line-height:1.4}
+.now-tr{font-size:.92rem;color:#334155}
+.subs{display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow:auto;-webkit-overflow-scrolling:touch}
+.sub{
+  border:1.5px solid var(--line);border-radius:12px;padding:9px 11px;
+  display:flex;justify-content:space-between;align-items:flex-start;gap:10px;cursor:pointer;background:#fff
+}
+.sub.active{border-color:var(--ai);background:var(--ai2)}
+.sub-main{flex:1;min-width:0}
+.sub-t{font-size:.74rem;color:var(--muted);font-weight:700}
+.sub-jp{font-family:var(--jp);font-size:1rem;font-weight:600;margin-top:2px;line-height:1.4}
+.sub-tr{font-size:.86rem;color:#475569;margin-top:2px}
+.hide-tr .sub-tr,.hide-tr .now-tr{display:none}
+.status{font-size:.82rem;color:var(--muted);min-height:1em}
+.saved-item{
+  border:1px solid var(--line);border-radius:12px;padding:8px 10px;
+  display:flex;justify-content:space-between;align-items:center;gap:8px;background:#f8fafc
+}
+.saved-jp{font-family:var(--jp);font-weight:700}
+.saved-sub{font-size:.82rem;color:var(--muted)}
+.ov{
+  position:fixed;inset:0;z-index:100;background:rgba(15,23,42,.52);
+  display:none;align-items:flex-end;justify-content:center;
+  padding:env(safe-area-inset-top,12px) 10px env(safe-area-inset-bottom,12px)
+}
+.ov.open{display:flex}
+.modal{
+  width:100%;max-width:560px;background:#fff;border-radius:20px;padding:14px;
+  display:flex;flex-direction:column;gap:10px;max-height:88vh;overflow:auto
+}
+.ai-out{background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:10px;font-size:.9rem;white-space:pre-wrap;line-height:1.45}
+.word-chip{
+  border:1.5px solid var(--line);background:#fff;border-radius:10px;padding:6px 10px;
+  display:flex;justify-content:space-between;align-items:center;gap:8px
+}
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <header>
+    <h1>🎬 Kotoba Immersion</h1>
+    <a class="btn sm" href="./index.html">← Kotoba</a>
+  </header>
+
+  <section class="card">
+    <div class="row">
+      <input id="ytUrl" type="text" placeholder="Incolla URL o ID YouTube (es. https://youtu.be/...)">
+    </div>
+    <div class="row">
+      <button type="button" class="btn pri" id="loadVid">Carica video</button>
+      <button type="button" class="btn" id="loadSample">Carica esempio</button>
+      <button type="button" class="btn" id="toggleSubBox">Sottotitoli ▾</button>
+    </div>
+    <div id="subBox" style="display:flex;flex-direction:column;gap:8px">
+      <textarea id="rawSubs" placeholder="Incolla sottotitoli in formato .srt, .vtt oppure JSON [{&quot;t&quot;:0,&quot;jp&quot;:&quot;こんにちは&quot;,&quot;it&quot;:&quot;Ciao&quot;}]"></textarea>
+      <div class="row">
+        <button type="button" class="btn pri" id="parseSubs">Applica sottotitoli</button>
+        <button type="button" class="btn" id="aiTranslate">✨ Traduci righe con AI</button>
+        <button type="button" class="btn" id="toggleTr">Nascondi traduzione</button>
+      </div>
+    </div>
+    <div class="status" id="status">Pronto.</div>
+  </section>
+
+  <section class="card">
+    <div class="player-wrap"><div id="ytPlayer"></div></div>
+    <div class="now-box">
+      <div class="now-jp" id="nowJp">—</div>
+      <div class="now-tr" id="nowTr"></div>
+    </div>
+    <div class="subs" id="subsList"></div>
+  </section>
+
+  <section class="card">
+    <div class="row" style="justify-content:space-between">
+      <strong>Parole salvate (<span id="savedCount">0</span>)</strong>
+      <div class="row">
+        <button type="button" class="btn sm" id="copySaved">Copia lista</button>
+        <button type="button" class="btn sm" id="clearSaved">Svuota</button>
+      </div>
+    </div>
+    <div id="savedList" style="display:flex;flex-direction:column;gap:6px"></div>
+  </section>
+</div>
+
+<div class="ov" id="ov">
+  <div class="modal" role="dialog" aria-label="Analizza frase">
+    <div class="row" style="justify-content:space-between">
+      <strong>Analizza e salva parole</strong>
+      <button type="button" class="btn sm" id="closeModal">✕</button>
+    </div>
+    <div class="now-jp" id="mJp" style="text-align:left;font-size:1.1rem"></div>
+    <div class="now-tr" id="mTr"></div>
+    <div class="row">
+      <button type="button" class="btn pri" id="mAnalyze">✨ Estrai parole con AI</button>
+      <button type="button" class="btn" id="mSaveLine">+ Salva intera frase</button>
+    </div>
+    <div id="mWords" style="display:flex;flex-direction:column;gap:6px"></div>
+    <div class="ai-out" id="mOut" style="display:none"></div>
+  </div>
+</div>
+
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+const SAVE_KEY = 'kotoba_immersion_words';
+let player = null, ytReady = false, currentVid = 'aqz-KE-bpKQ';
+let cues = [], activeIdx = -1, modalCue = null;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtTime = sec => {
+  sec = Math.max(0, Math.floor(sec||0));
+  const m = Math.floor(sec/60), s = sec%60;
+  return m + ':' + String(s).padStart(2,'0');
+};
+const setStatus = msg => $('status').textContent = msg;
+
+function extractVideoId(input){
+  const s = (input||'').trim();
+  if(!s) return '';
+  if(/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
+  const m = s.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : '';
+}
+
+window.onYouTubeIframeAPIReady = () => {
+  ytReady = true;
+  player = new YT.Player('ytPlayer', {
+    videoId: currentVid,
+    playerVars: { playsinline: 1, rel: 0, modestbranding: 1 }
+  });
+};
+
+function loadVideo(id){
+  if(!id){ setStatus('URL o ID YouTube non valido.'); return; }
+  currentVid = id;
+  if(ytReady && player && player.loadVideoById){
+    player.loadVideoById(id);
+    setStatus('Video caricato: ' + id);
+  }
+}
+
+function toSeconds(ts){
+  const p = ts.replace(',','.').trim().split(':').map(Number);
+  if(p.length===3) return p[0]*3600 + p[1]*60 + p[2];
+  if(p.length===2) return p[0]*60 + p[1];
+  return Number(ts)||0;
+}
+
+function parseRawSubs(raw){
+  const txt = (raw||'').trim();
+  if(!txt) return [];
+  if(txt.startsWith('[')){
+    try{
+      const arr = JSON.parse(txt);
+      return arr.map(x=>({t:Number(x.t)||0, jp:String(x.jp||'').trim(), it:String(x.it||'').trim()})).filter(x=>x.jp);
+    }catch(e){}
+  }
+  const blocks = txt.replace(/^WEBVTT.*$/im,'').trim().split(/\r?\n\r?\n+/);
+  const out = [];
+  for(const b of blocks){
+    const lines = b.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+    const ti = lines.findIndex(l=>l.includes('-->'));
+    if(ti===-1) continue;
+    const t = toSeconds(lines[ti].split('-->')[0]);
+    const content = lines.slice(ti+1).join(' ').replace(/<[^>]+>/g,'').trim();
+    if(content) out.push({t, jp:content, it:''});
+  }
+  return out.sort((a,b)=>a.t-b.t);
+}
+
+function renderSubs(){
+  const list = $('subsList');
+  list.innerHTML = '';
+  cues.forEach((c,i)=>{
+    const div = document.createElement('div');
+    div.className = 'sub' + (i===activeIdx?' active':'');
+    div.dataset.i = i;
+    div.innerHTML =
+      '<div class="sub-main">'+
+        '<div class="sub-t">'+fmtTime(c.t)+'</div>'+
+        '<div class="sub-jp" lang="ja">'+esc(c.jp)+'</div>'+
+        (c.it?'<div class="sub-tr">'+esc(c.it)+'</div>':'')+
+      '</div>'+
+      '<button type="button" class="btn sm" data-save="'+i+'">＋</button>';
+    div.onclick = e => {
+      if(e.target && e.target.dataset && e.target.dataset.save!==undefined){
+        openModal(cues[Number(e.target.dataset.save)]);
+        return;
+      }
+      if(player && player.seekTo) player.seekTo(c.t, true);
+      setActive(i);
+    };
+    list.appendChild(div);
+  });
+}
+
+function setActive(i){
+  if(i===activeIdx) return;
+  activeIdx = i;
+  const nodes = $('subsList').querySelectorAll('.sub');
+  nodes.forEach((n,idx)=>n.classList.toggle('active', idx===i));
+  if(i>=0 && cues[i]){
+    $('nowJp').textContent = cues[i].jp;
+    $('nowTr').textContent = cues[i].it || '';
+    if(nodes[i]) nodes[i].scrollIntoView({block:'nearest', behavior:'smooth'});
+  }
+}
+
+setInterval(()=>{
+  if(!player || !player.getCurrentTime || !cues.length) return;
+  let t = 0;
+  try{ t = player.getCurrentTime(); }catch(e){ return; }
+  let found = -1;
+  for(let i=0;i<cues.length;i++){
+    if(cues[i].t <= t + 0.15) found = i;
+    else break;
+  }
+  if(found !== activeIdx) setActive(found);
+}, 250);
+
+const getKey = () => {
+  try{
+    for(let i=0;i<localStorage.length;i++){
+      const k = localStorage.key(i), v = localStorage.getItem(k)||'';
+      if(/gemini|apikey|api_key/i.test(k) && v.startsWith('AIza')) return v;
+      if(v.startsWith('AIza') && v.length>30) return v;
+    }
+  }catch(e){}
+  return localStorage.getItem('kotoba_ai_key')||'';
+};
+
+async function callGemini(prompt){
+  let key = getKey();
+  if(!key){
+    key = window.prompt('Incolla la tua API key di Gemini (salvata solo nel browser):')||'';
+    if(!key) return '';
+    localStorage.setItem('kotoba_ai_key', key.trim());
+  }
+  const cleanKey = key.trim();
+  const models = ['gemini-3.5-flash-lite','gemini-3.8-flash'];
+  const errs = [];
+  for(const m of models){
+    try{
+      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent?key='+encodeURIComponent(cleanKey),{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})
+      });
+      const data = await res.json().catch(()=>({}));
+      if(!res.ok){ errs.push(m+': '+((data.error&&data.error.message)||res.status)); continue; }
+      const parts = (data.candidates&&data.candidates[0]&&data.candidates[0].content&&data.candidates[0].content.parts)||[];
+      const txt = parts.map(p=>p.text||'').join('').trim();
+      if(txt) return txt;
+    }catch(e){ errs.push(m+': '+e.message); }
+  }
+  throw new Error(errs.join(' | ')||'Nessun modello Gemini disponibile');
+}
+
+function getSaved(){
+  try{ return JSON.parse(localStorage.getItem(SAVE_KEY)||'[]'); }catch(e){ return []; }
+}
+function saveWord(obj){
+  const list = getSaved();
+  if(!list.some(x=>x.jp===obj.jp && x.it===obj.it)){
+    list.unshift(Object.assign({vid:currentVid, t:modalCue?modalCue.t:0}, obj));
+    localStorage.setItem(SAVE_KEY, JSON.stringify(list));
+  }
+  renderSaved();
+}
+function renderSaved(){
+  const list = getSaved();
+  $('savedCount').textContent = list.length;
+  const box = $('savedList');
+  box.innerHTML = '';
+  if(!list.length){ box.innerHTML = '<span class="status">Nessuna parola salvata ancora.</span>'; return; }
+  list.forEach((x,i)=>{
+    const d = document.createElement('div');
+    d.className = 'saved-item';
+    d.innerHTML =
+      '<div><div class="saved-jp" lang="ja">'+esc(x.jp)+(x.r?' <span class="saved-sub">('+esc(x.r)+')</span>':'')+'</div>'+
+      '<div class="saved-sub">'+esc(x.it||'')+'</div></div>'+
+      '<button type="button" class="btn sm" data-del="'+i+'">✕</button>';
+    d.querySelector('[data-del]').onclick = () => {
+      const a = getSaved(); a.splice(i,1); localStorage.setItem(SAVE_KEY, JSON.stringify(a)); renderSaved();
+    };
+    box.appendChild(d);
+  });
+}
+
+function openModal(c){
+  modalCue = c;
+  $('mJp').textContent = c.jp;
+  $('mTr').textContent = c.it || '';
+  $('mWords').innerHTML = '';
+  $('mOut').style.display = 'none';
+  $('ov').classList.add('open');
+}
+
+$('closeModal').onclick = () => $('ov').classList.remove('open');
+$('ov').onclick = e => { if(e.target===$('ov')) $('ov').classList.remove('open'); };
+
+$('mSaveLine').onclick = () => {
+  if(!modalCue) return;
+  saveWord({jp:modalCue.jp, r:'', it:modalCue.it||''});
+  $('mOut').style.display = 'block';
+  $('mOut').textContent = '✅ Frase salvata.';
+};
+
+$('mAnalyze').onclick = async () => {
+  if(!modalCue) return;
+  $('mOut').style.display = 'block';
+  $('mOut').textContent = 'Analizzo la frase con Gemini…';
+  $('mWords').innerHTML = '';
+  try{
+    const prompt = 'Break down this Japanese sentence into useful vocabulary words/expressions (max 6). '+
+      'Reply ONLY as lines in format: KANJI|HIRAGANA|ITALIAN_MEANING\nNo bullets, no extra text.\nSentence: '+modalCue.jp;
+    const txt = await callGemini(prompt);
+    const items = txt.split('\n').map(l=>l.replace(/^[\s*\-\d.)]+/,'').trim())
+      .filter(l=>l.includes('|')).map(l=>{const p=l.split('|');return {jp:(p[0]||'').trim(),r:(p[1]||'').trim(),it:(p[2]||'').trim()};})
+      .filter(x=>x.jp);
+    if(!items.length){ $('mOut').textContent = txt; return; }
+    $('mOut').style.display = 'none';
+    items.forEach(w=>{
+      const row = document.createElement('div');
+      row.className = 'word-chip';
+      row.innerHTML = '<div><b lang="ja">'+esc(w.jp)+'</b> <span class="saved-sub">'+esc(w.r)+' — '+esc(w.it)+'</span></div>'+
+        '<button type="button" class="btn sm pri">+ Salva</button>';
+      row.querySelector('button').onclick = b => {
+        saveWord(w); b.target.textContent = '✓ Salvata'; b.target.disabled = true;
+      };
+      $('mWords').appendChild(row);
+    });
+  }catch(e){ $('mOut').textContent = 'Errore AI: ' + e.message; }
+};
+
+$('loadVid').onclick = () => loadVideo(extractVideoId($('ytUrl').value));
+$('toggleSubBox').onclick = () => {
+  const b = $('subBox'); b.style.display = b.style.display==='none' ? 'flex' : 'none';
+};
+$('toggleTr').onclick = () => {
+  const off = $('app').classList.toggle('hide-tr');
+  $('toggleTr').textContent = off ? 'Mostra traduzione' : 'Nascondi traduzione';
+};
+$('parseSubs').onclick = () => {
+  cues = parseRawSubs($('rawSubs').value);
+  activeIdx = -1;
+  renderSubs();
+  setStatus(cues.length ? cues.length + ' righe caricate.' : 'Nessuna riga valida trovata.');
+};
+$('aiTranslate').onclick = async () => {
+  if(!cues.length){ setStatus('Applica prima i sottotitoli.'); return; }
+  setStatus('Traduco le righe con Gemini…');
+  try{
+    const batch = cues.slice(0, 40).map((c,i)=>(i+1)+'|'+c.jp).join('\n');
+    const txt = await callGemini('Translate each Japanese line into natural Italian. Reply ONLY as lines: NUMBER|ITALIAN\n'+batch);
+    txt.split('\n').forEach(l=>{
+      const m = l.trim().match(/^(\d+)\|(.+)$/);
+      if(m){ const idx = Number(m[1])-1; if(cues[idx]) cues[idx].it = m[2].trim(); }
+    });
+    renderSubs();
+    setStatus('✅ Traduzioni aggiornate.');
+  }catch(e){ setStatus('Errore AI: ' + e.message); }
+};
+$('loadSample').onclick = () => {
+  $('rawSubs').value = JSON.stringify([
+    {t:0, jp:'今日はとてもいい天気ですね。', it:'Oggi è davvero una bella giornata.'},
+    {t:4, jp:'駅の前で友達に会います。', it:'Incontro un amico davanti alla stazione.'},
+    {t:9, jp:'新しいカフェに行ってみたいです。', it:'Vorrei provare ad andare in un nuovo bar.'}
+  ], null, 2);
+  cues = parseRawSubs($('rawSubs').value);
+  activeIdx = -1;
+  renderSubs();
+  setActive(0);
+  setStatus('Esempio caricato: premi Play o tocca una riga.');
+};
+$('copySaved').onclick = async () => {
+  const txt = getSaved().map(x=>x.jp+(x.r?' ('+x.r+')':'')+' — '+x.it).join('\n');
+  if(!txt) return;
+  try{ await navigator.clipboard.writeText(txt); setStatus('✅ Lista copiata.'); }catch(e){}
+};
+$('clearSaved').onclick = () => {
+  if(!confirm('Svuotare le parole salvate?')) return;
+  localStorage.removeItem(SAVE_KEY); renderSaved();
+};
+
+renderSaved();
+</script>
+</body>
+</html>
