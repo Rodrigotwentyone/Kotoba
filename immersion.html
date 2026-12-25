@@ -390,28 +390,42 @@ async function fetchSubsCached(vid, lang = 'ja') {
     const raw = localStorage.getItem(key);
     if (raw) {
       const cached = JSON.parse(raw);
-      if (cached && Date.now() - cached.ts < 7 * 864e5 && cached.data && Array.isArray(cached.data.cues)) {
-        return { ok: true, fromCache: true, data: cached.data };
+      if (cached && Date.now() - cached.ts < 7 * 864e5 && cached.data && Array.isArray(cached.data.cues) && cached.data.cues.length) {
+        return { ok: true, status: 200, fromCache: true, data: cached.data };
       }
     }
   } catch (_) {}
+
+  const res = await fetch(`${SUBS_API}?id=${encodeURIComponent(vid)}&lang=${encodeURIComponent(lang)}`);
+  const data = await res.json();
+  if (res.ok && Array.isArray(data.cues) && data.cues.length) {
+    try {
+      localStorage.setItem(key, JSON.stringify({ ts: Date.now(), data }));
+    } catch (_) {}
+  }
+  return { ok: res.ok, status: res.status, fromCache: false, data };
+}
+
 $('loadVid').onclick = async () => {
   const id = extractVideoId($('ytUrl').value);
   loadVideo(id);
   if (!id) return;
   setStatus('Scarico i sottotitoli da YouTube…');
   try {
-    const res = await fetch(SUBS_API + '?id=' + encodeURIComponent(id) + '&lang=ja');
-    const data = await res.json();
-    if (!res.ok || !Array.isArray(data.cues) || !data.cues.length) {
-      setStatus(data.error || 'Nessun sottotitolo disponibile per questo video.');
+    const { ok, status, fromCache, data } = await fetchSubsCached(id, 'ja');
+    if (!ok || !data || !Array.isArray(data.cues) || !data.cues.length) {
+      setStatus((data && data.error) || `Nessun sottotitolo disponibile (HTTP ${status || 'err'}).`);
       return;
     }
     cues = data.cues;
     activeIdx = -1;
     renderSubs();
     setActive(0);
-    if (data.warning) {       setStatus('⚠️ ' + data.warning);     } else {       setStatus('✅ ' + cues.length + ' righe caricate.');     }
+    if (data.warning) {
+      setStatus('⚠️ ' + data.warning);
+    } else {
+      setStatus((fromCache ? '⚡ ' : '✅ ') + cues.length + ' righe caricate' + (fromCache ? ' (cache).' : '.'));
+    }
   } catch (e) {
     setStatus('Errore recupero sottotitoli: ' + e.message);
   }
