@@ -397,7 +397,7 @@ $('loadVid').onclick = async () => {
     activeIdx = -1;
     renderSubs();
     setActive(0);
-    setStatus('✅ ' + cues.length + ' righe caricate.');
+    if (data.warning) {       setStatus('⚠️ ' + data.warning);     } else {       setStatus('✅ ' + cues.length + ' righe caricate.');     }
   } catch (e) {
     setStatus('Errore recupero sottotitoli: ' + e.message);
   }
