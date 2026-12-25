@@ -101,7 +101,7 @@ textarea{min-height:92px;resize:vertical;font-family:var(--jp)}
     <div id="subBox" style="display:flex;flex-direction:column;gap:8px">
       <textarea id="rawSubs" placeholder="Incolla sottotitoli in formato .srt, .vtt oppure JSON [{&quot;t&quot;:0,&quot;jp&quot;:&quot;こんにちは&quot;,&quot;it&quot;:&quot;Ciao&quot;}]"></textarea>
       <div class="row">
-        <button type="button" class="btn pri" id="parseSubs">Applica sottotitoli</button>
+        <button type="button" class="btn pri" id="parseSubs">Applica sottotitoli</button>         <label class="btn" style="cursor:pointer">📂 File .srt/.vtt<input type="file" id="subFile" accept=".srt,.vtt,.json,.txt" hidden></label>
         <button type="button" class="btn" id="aiTranslate">✨ Traduci righe con AI</button>
         <button type="button" class="btn" id="toggleTr">Nascondi traduzione</button>
       </div>
@@ -408,6 +408,22 @@ $('toggleSubBox').onclick = () => {
 $('toggleTr').onclick = () => {
   const off = $('app').classList.toggle('hide-tr');
   $('toggleTr').textContent = off ? 'Mostra traduzione' : 'Nascondi traduzione';
+};
+  $('subFile').onchange = async e => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  try {
+    const txt = await f.text();
+    $('rawSubs').value = txt;
+    cues = parseRawSubs(txt);
+    activeIdx = -1;
+    renderSubs();
+    if (cues.length) setActive(0);
+    setStatus(cues.length ? '✅ ' + cues.length + ' righe caricate da ' + f.name : 'Nessuna riga valida nel file.');
+  } catch (err) {
+    setStatus('Errore lettura file: ' + err.message);
+  }
+  e.target.value = '';
 };
 $('parseSubs').onclick = () => {
   cues = parseRawSubs($('rawSubs').value);
