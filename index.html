@@ -4313,5 +4313,30 @@ document.getElementById('kwAiWord').onclick=async()=>{
   ta.addEventListener('click',updateSugg);
 })();
 </script>
+  <script>
+(function () {
+  function ensureImmersionBtn() {
+    const acts = document.querySelector('.top-acts');
+    if (!acts) return;
+    if (acts.querySelector('a[href="immersion.html"]')) return;
+
+    const a = document.createElement('a');
+    a.href = 'immersion.html';
+    a.className = 'top-pill';
+    a.textContent = '🎬 Immersion';
+    a.style.textDecoration = 'none';
+    a.style.color = 'var(--ai)';
+    a.style.fontWeight = '650';
+    a.style.whiteSpace = 'nowrap';
+    acts.prepend(a);
+  }
+
+  ensureImmersionBtn();
+  document.addEventListener('DOMContentLoaded', ensureImmersionBtn);
+
+  const obs = new MutationObserver(ensureImmersionBtn);
+  obs.observe(document.documentElement, { childList: true, subtree: true });
+})();
+</script>
 </body>
 </html>
