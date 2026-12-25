@@ -167,11 +167,28 @@ const fmtTime = sec => {
 };
 const setStatus = msg => $('status').textContent = msg;
 
-function extractVideoId(input){
-  const s = (input||'').trim();
-  if(!s) return '';
-  if(/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
-  const m = s.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([A-Za-z0-9_-]{11})/);
+function extractVideoId(input) {
+  if (!input) return '';
+  const s = input.trim();
+  if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
+
+  try {
+    const u = new URL(s.startsWith('http') ? s : 'https://' + s);
+    if (u.hostname.includes('youtu.be')) {
+      const id = u.pathname.split('/').filter(Boolean)[0];
+      return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : '';
+    }
+    const v = u.searchParams.get('v');
+    if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
+    const parts = u.pathname.split('/').filter(Boolean);
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (['shorts', 'embed', 'live', 'v'].includes(parts[i]) && /^[A-Za-z0-9_-]{11}$/.test(parts[i + 1])) {
+        return parts[i + 1];
+      }
+    }
+  } catch (_) {}
+
+  const m = s.match(/([A-Za-z0-9_-]{11})/);
   return m ? m[1] : '';
 }
 
@@ -179,10 +196,32 @@ window.onYouTubeIframeAPIReady = () => {
   ytReady = true;
   player = new YT.Player('ytPlayer', {
     videoId: currentVid,
-    playerVars: { playsinline: 1, rel: 0, modestbranding: 1 }
+    playerVars: {
+      playsinline: 1,
+      rel: 0,
+      modestbranding: 1,
+      origin: location.origin
+    },
+    events: {
+      onReady: () => { startSync(); }
+    }
   });
 };
 
+let syncTimer = null;
+function startSync() {
+  if (syncTimer) clearInterval(syncTimer);
+  syncTimer = setInterval(() => {
+    if (!player || typeof player.getCurrentTime !== 'function' || !cues.length) return;
+    const t = player.getCurrentTime();
+    let idx = 0;
+    for (let i = 0; i < cues.length; i++) {
+      if (t >= cues[i].t) idx = i;
+      else break;
+    }
+    if (idx !== activeIdx) setActive(idx);
+  }, 250);
+}
 function loadVideo(id){
   if(!id){ setStatus('URL o ID YouTube non valido.'); return; }
   currentVid = id;
@@ -421,6 +460,7 @@ $('loadVid').onclick = async () => {
     activeIdx = -1;
     renderSubs();
     setActive(0);
+    startSync();
     if (data.warning) {
       setStatus('⚠️ ' + data.warning);
     } else {
