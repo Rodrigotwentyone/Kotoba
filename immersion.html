@@ -80,6 +80,10 @@ textarea{min-height:92px;resize:vertical;font-family:var(--jp)}
   border:1.5px solid var(--line);background:#fff;border-radius:10px;padding:6px 10px;
   display:flex;justify-content:space-between;align-items:center;gap:8px
 }
+  .sub-row, .cue {
+  content-visibility: auto;
+  contain-intrinsic-size: 64px;
+}
 </style>
 </head>
 <body>
@@ -380,7 +384,17 @@ $('mAnalyze').onclick = async () => {
     });
   }catch(e){ $('mOut').textContent = 'Errore AI: ' + e.message; }
 };
-
+async function fetchSubsCached(vid, lang = 'ja') {
+  const key = `kotoba_subs_${vid}_${lang}`;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const cached = JSON.parse(raw);
+      if (cached && Date.now() - cached.ts < 7 * 864e5 && cached.data && Array.isArray(cached.data.cues)) {
+        return { ok: true, fromCache: true, data: cached.data };
+      }
+    }
+  } catch (_) {}
 $('loadVid').onclick = async () => {
   const id = extractVideoId($('ytUrl').value);
   loadVideo(id);
