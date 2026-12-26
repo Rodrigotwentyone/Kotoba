@@ -140,6 +140,7 @@ textarea{min-height:92px;resize:vertical;font-family:var(--jp)}
   -webkit-overflow-scrolling: touch;
   overflow-anchor: none;
 }
+.sub-jp ruby{ruby-position:over}.sub-jp rt{font-size:.62em;opacity:.85}
 </style>
 </head>
 <body>
@@ -380,7 +381,7 @@ function renderSubs(){
     div.innerHTML =
       '<div class="sub-main">'+
         '<div class="sub-t">'+fmtTime(c.t)+'</div>'+
-        '<div class="sub-jp" lang="ja">'+esc(c.jp)+'</div>'+
+        '<div class="sub-jp" lang="ja">'+formatJpWithReading(c)+'</div>'+
         (c.it?'<div class="sub-tr">'+esc(c.it)+'</div>':'')+
       '</div>'+
       '<button type="button" class="btn sm" data-save="'+i+'">＋</button>';
@@ -431,18 +432,6 @@ function setActive(i, opts = {}) {
     box.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
   }
 }
-
-setInterval(()=>{
-  if(!player || !player.getCurrentTime || !cues.length) return;
-  let t = 0;
-  try{ t = player.getCurrentTime(); }catch(e){ return; }
-  let found = -1;
-  for(let i=0;i<cues.length;i++){
-    if(cues[i].t <= t + 0.15) found = i;
-    else break;
-  }
-  if(found !== activeIdx) setActive(found);
-}, 250);
 
 const getKey = () => {
   try{
@@ -594,11 +583,6 @@ $('loadVid').onclick = async () => {
     activeIdx = -1;
     renderSubs();
     setActive(0);
-    function syncActiveDisplay(idx) {
-  const cur = Array.isArray(cues) ? cues[idx] : null;
-  if ($('nowJp')) $('nowJp').textContent = cur ? (cur.jp || '—') : '—';
-  if ($('nowTr')) $('nowTr').textContent = cur ? (cur.it || '') : '';
-}
     startSync();
     if (data.warning) {
       setStatus('⚠️ ' + data.warning);
@@ -609,7 +593,7 @@ $('loadVid').onclick = async () => {
     setStatus('Errore recupero sottotitoli: ' + e.message);
   }
 };
-  $('toggleFs').onclick = async () => {
+ $('toggleFs').onclick = async () => {
   const stage = $('stage');
   const isTheater = stage.classList.contains('theater');
   const isFs = Boolean(document.fullscreenElement);
@@ -630,6 +614,20 @@ $('loadVid').onclick = async () => {
   }
   stage.classList.add('theater');
 };
+
+$('exitFs').onclick = async () => {
+  const stage = $('stage');
+  stage.classList.remove('theater');
+  if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+};
+```[cite: 1]
+
+Per sicurezza, aggiungi anche un controllo rapido se l'utente esce dal fullscreen nativo con `ESC` o dai controlli del browser, così `theater` non resta mai agganciata:
+
+```javascript
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement) $('stage')?.classList.remove('theater');
+});
 $('toggleSubBox').onclick = () => {
   const b = $('subBox'); b.style.display = b.style.display==='none' ? 'flex' : 'none';
 };
@@ -697,38 +695,25 @@ $('parseSubs').onclick = () => {
   }
 }
 $('aiTranslate').onclick = async () => {
-  if(!cues.length){ setStatus('Applica prima i sottotitoli.'); return; }
-  setStatus('Traduco le righe con Gemini…');
-  try{
-    const batch = cues.slice(0, 40).map((c,i)=>(i+1)+'|'+c.jp).join('\n');
-    const txt = await callGemini('Translate each Japanese line into natural Italian. Reply ONLY as lines: NUMBER|ITALIAN\n'+batch);
-    txt.split('\n').forEach(l=>{
-      const m = l.trim().match(/^(\d+)\|(.+)$/);
-      if(m){ const idx = Number(m[1])-1; if(cues[idx]) cues[idx].it = m[2].trim(); }
-      const apiKey =
-  localStorage.getItem('kotoba_gemini_key') ||
-  localStorage.getItem('gemini_api_key') ||
-  localStorage.getItem('GEMINI_API_KEY') ||
-  '';
-
-if (!apiKey) {
-  setStatus('Inserisci prima la API key Gemini.');
-  return;
-}
-
-const chunkSize = 30;
-for (let i = 0; i < cues.length; i += chunkSize) {
-  setStatus(`Traduco e aggiungo hiragana (${Math.min(i + chunkSize, cues.length)}/${cues.length})…`);
-  await enrichCuesWithAi(cues.slice(i, i + chunkSize), apiKey);
-}
-
-renderSubs();
-setActive(activeIdx >= 0 ? activeIdx : 0, { force: true });
-setStatus('✅ Traduzioni e hiragana aggiornati.');
-    });
+  if (!cues.length) { setStatus('Applica prima i sottotitoli.'); return; }
+  setStatus('Traduco e aggiungo hiragana con Gemini…');
+  try {
+    const apiKey = getKey();
+    if (!apiKey) {
+      setStatus('API key Gemini mancante.');
+      return;
+    }
+    const chunkSize = 30;
+    for (let i = 0; i < cues.length; i += chunkSize) {
+      setStatus(`Traduco e aggiungo hiragana (${Math.min(i + chunkSize, cues.length)}/${cues.length})…`);
+      await enrichCuesWithAi(cues.slice(i, i + chunkSize), apiKey);
+    }
     renderSubs();
-    setStatus('✅ Traduzioni aggiornate.');
-  }catch(e){ setStatus('Errore AI: ' + e.message); }
+    setActive(activeIdx >= 0 ? activeIdx : 0, { force: true });
+    setStatus('✅ Traduzioni e hiragana aggiornati.');
+  } catch (e) {
+    setStatus('Errore AI: ' + e.message);
+  }
 };
 $('loadSample').onclick = () => {
   $('rawSubs').value = JSON.stringify([
