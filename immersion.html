@@ -84,6 +84,47 @@ textarea{min-height:92px;resize:vertical;font-family:var(--jp)}
   content-visibility: auto;
   contain-intrinsic-size: 64px;
 }
+  .stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+.stage iframe {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.fs-subs {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: 7%;
+  transform: translateX(-50%);
+  width: min(92%, 960px);
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  text-align: center;
+  pointer-events: none;
+  z-index: 20;
+}
+.fs-jp { font-size: clamp(20px, 3vw, 36px); line-height: 1.35; }
+.fs-it { font-size: clamp(13px, 1.6vw, 20px); opacity: 0.9; margin-top: 4px; }
+
+.stage:fullscreen .fs-subs,
+.stage.theater .fs-subs {
+  display: block;
+}
+.stage.theater {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  aspect-ratio: auto;
+  z-index: 9999;
+}
 </style>
 </head>
 <body>
@@ -99,6 +140,7 @@ textarea{min-height:92px;resize:vertical;font-family:var(--jp)}
     </div>
     <div class="row">
       <button type="button" class="btn pri" id="loadVid">Carica video</button>
+      <button id="toggleFs" type="button">⛶ Fullscreen</button>
       <button type="button" class="btn" id="loadSample">Carica esempio</button>
       <button type="button" class="btn" id="toggleSubBox">Sottotitoli ▾</button>
     </div>
@@ -113,13 +155,14 @@ textarea{min-height:92px;resize:vertical;font-family:var(--jp)}
     <div class="status" id="status">Pronto.</div>
   </section>
 
-  <section class="card">
+ <section class="card" id="stage">
     <div class="player-wrap"><div id="ytPlayer"></div></div>
     <div class="now-box">
       <div class="now-jp" id="nowJp">—</div>
       <div class="now-tr" id="nowTr"></div>
     </div>
     <div class="subs" id="subsList"></div>
+    <button type="button" class="fs-exit" id="exitFs" aria-label="Esci da schermo intero">✕</button>
   </section>
 
   <section class="card">
@@ -220,6 +263,7 @@ function startSync() {
       else break;
     }
     if (idx !== activeIdx) setActive(idx);
+    syncActiveDisplay(idx);
   }, 250);
 }
 function loadVideo(id){
@@ -286,6 +330,14 @@ function renderSubs(){
   });
 }
 
+function syncFullscreenSubs(cue) {
+  const jp = $('fsJp'), it = $('fsIt');
+  if (!jp || !it) return;
+  if (!cue) { jp.textContent = ''; it.textContent = ''; return; }
+  jp.textContent = cue.jp || '';
+  it.textContent = cue.it || '';
+}
+  
 function setActive(i){
   if(i===activeIdx) return;
   activeIdx = i;
@@ -460,6 +512,11 @@ $('loadVid').onclick = async () => {
     activeIdx = -1;
     renderSubs();
     setActive(0);
+    function syncActiveDisplay(idx) {
+  const cur = Array.isArray(cues) ? cues[idx] : null;
+  if ($('nowJp')) $('nowJp').textContent = cur ? (cur.jp || '—') : '—';
+  if ($('nowTr')) $('nowTr').textContent = cur ? (cur.it || '') : '';
+}
     startSync();
     if (data.warning) {
       setStatus('⚠️ ' + data.warning);
@@ -469,6 +526,27 @@ $('loadVid').onclick = async () => {
   } catch (e) {
     setStatus('Errore recupero sottotitoli: ' + e.message);
   }
+};
+  $('toggleFs').onclick = async () => {
+  const stage = $('stage');
+  const isTheater = stage.classList.contains('theater');
+  const isFs = Boolean(document.fullscreenElement);
+
+  if (isFs) {
+    await document.exitFullscreen().catch(() => {});
+    return;
+  }
+  if (isTheater) {
+    stage.classList.remove('theater');
+    return;
+  }
+  if (stage.requestFullscreen) {
+    try {
+      await stage.requestFullscreen();
+      return;
+    } catch (_) {}
+  }
+  stage.classList.add('theater');
 };
 $('toggleSubBox').onclick = () => {
   const b = $('subBox'); b.style.display = b.style.display==='none' ? 'flex' : 'none';
