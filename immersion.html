@@ -125,6 +125,21 @@ textarea{min-height:92px;resize:vertical;font-family:var(--jp)}
   aspect-ratio: auto;
   z-index: 9999;
 }
+  #nowJp ruby {
+  ruby-position: over;
+}
+#nowJp rt {
+  font-size: 0.58em;
+  opacity: 0.85;
+  letter-spacing: 0.02em;
+}
+#subsList {
+  max-height: 280px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  overflow-anchor: none;
+}
 </style>
 </head>
 <body>
@@ -161,6 +176,10 @@ textarea{min-height:92px;resize:vertical;font-family:var(--jp)}
       <div class="now-jp" id="nowJp">—</div>
       <div class="now-tr" id="nowTr"></div>
     </div>
+   <label class="follow-toggle">
+  <input type="checkbox" id="autoFollow" checked>
+  Segui riga attiva
+</label>
     <div class="subs" id="subsList"></div>
     <button type="button" class="fs-exit" id="exitFs" aria-label="Esci da schermo intero">✕</button>
   </section>
@@ -252,6 +271,52 @@ window.onYouTubeIframeAPIReady = () => {
 };
 
 let syncTimer = null;
+  let userScrollPauseUntil = 0;
+
+function escapeHtml(s = '') {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatJpWithReading(cue) {
+  if (!cue) return '—';
+  const jp = cue.jp || '';
+  const reading = cue.reading || cue.kana || cue.r || '';
+  if (Array.isArray(cue.ruby) && cue.ruby.length) {
+    return cue.ruby.map(seg =>
+      seg.rt
+        ? `<ruby>${escapeHtml(seg.base)}<rt>${escapeHtml(seg.rt)}</rt></ruby>`
+        : escapeHtml(seg.base)
+    ).join('');
+  }
+  if (reading && reading !== jp) {
+    return `<ruby>${escapeHtml(jp)}<rt>${escapeHtml(reading)}</rt></ruby>`;
+  }
+  return escapeHtml(jp) || '—';
+}
+
+function scrollListToCue(idx, force = false) {
+  const box = $('subsList');
+  const follow = $('autoFollow');
+  if (!box) return;
+  if (!force && ((follow && !follow.checked) || Date.now() < userScrollPauseUntil)) return;
+
+  const row = box.children[idx];
+  if (!row) return;
+
+  const targetTop = row.offsetTop - box.offsetTop - (box.clientHeight * 0.35);
+  box.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+}
+
+function syncActiveDisplay(idx, opts = {}) {
+  const cur = Array.isArray(cues) ? cues[idx] : null;
+  if ($('nowJp')) $('nowJp').innerHTML = formatJpWithReading(cur);
+  if ($('nowTr')) $('nowTr').textContent = cur ? (cur.it || cur.tr || '') : '';
+  scrollListToCue(idx, Boolean(opts.force));
+}
 function startSync() {
   if (syncTimer) clearInterval(syncTimer);
   syncTimer = setInterval(() => {
@@ -262,8 +327,9 @@ function startSync() {
       if (t >= cues[i].t) idx = i;
       else break;
     }
-    if (idx !== activeIdx) setActive(idx);
-    syncActiveDisplay(idx);
+    if (idx !== activeIdx) {
+      setActive(idx);
+    }
   }, 250);
 }
 function loadVideo(id){
@@ -338,15 +404,31 @@ function syncFullscreenSubs(cue) {
   it.textContent = cue.it || '';
 }
   
-function setActive(i){
-  if(i===activeIdx) return;
+function setActive(i, opts = {}) {
+  if (i === activeIdx && !opts.force) return;
   activeIdx = i;
-  const nodes = $('subsList').querySelectorAll('.sub');
-  nodes.forEach((n,idx)=>n.classList.toggle('active', idx===i));
-  if(i>=0 && cues[i]){
-    $('nowJp').textContent = cues[i].jp;
-    $('nowTr').textContent = cues[i].it || '';
-    if(nodes[i]) nodes[i].scrollIntoView({block:'nearest', behavior:'smooth'});
+
+  const box = $('subsList');
+  const nodes = box ? box.querySelectorAll('.sub') : [];
+  nodes.forEach((n, idx) => n.classList.toggle('active', idx === i));
+
+  const cur = (i >= 0 && Array.isArray(cues)) ? cues[i] : null;
+  if ($('nowJp')) {
+    $('nowJp').innerHTML = typeof formatJpWithReading === 'function'
+      ? formatJpWithReading(cur)
+      : escapeHtml(cur ? cur.jp : '—');
+  }
+  if ($('nowTr')) {
+    $('nowTr').textContent = cur ? (cur.it || cur.tr || '') : '';
+  }
+
+  // Scorre SOLO #subsList, mai la finestra intera
+  const follow = $('autoFollow');
+  const canScroll = opts.force || (!follow || follow.checked) && Date.now() >= userScrollPauseUntil;
+  if (canScroll && box && nodes[i]) {
+    const row = nodes[i];
+    const targetTop = row.offsetTop - box.offsetTop - (box.clientHeight * 0.35);
+    box.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
   }
 }
 
@@ -612,7 +694,14 @@ $('clearSaved').onclick = () => {
   if(!confirm('Svuotare le parole salvate?')) return;
   localStorage.removeItem(SAVE_KEY); renderSaved();
 };
-
+if ($('subsList')) {
+  const pauseAutoScroll = () => {
+    userScrollPauseUntil = Date.now() + 6000;
+  };
+  $('subsList').addEventListener('wheel', pauseAutoScroll, { passive: true });
+  $('subsList').addEventListener('touchstart', pauseAutoScroll, { passive: true });
+  $('subsList').addEventListener('pointerdown', pauseAutoScroll, { passive: true });
+}
 renderSaved();
 </script>
 </body>
