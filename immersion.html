@@ -696,15 +696,19 @@ $('aiTranslate').onclick = async () => {
   if (!cues.length) { setStatus('Applica prima i sottotitoli.'); return; }
   setStatus('Traduco e aggiungo hiragana con Gemini…');
   try {
-    const apiKey = getKey();
+    let apiKey = getKey();
     if (!apiKey) {
-      setStatus('API key Gemini mancante.');
-      return;
+      apiKey = (window.prompt('Incolla la tua API key di Gemini (salvata solo nel browser):') || '').trim();
+      if (!apiKey) {
+        setStatus('API key Gemini mancante.');
+        return;
+      }
+      localStorage.setItem('kotoba_ai_key', apiKey);
     }
     const chunkSize = 30;
     for (let i = 0; i < cues.length; i += chunkSize) {
       setStatus(`Traduco e aggiungo hiragana (${Math.min(i + chunkSize, cues.length)}/${cues.length})…`);
-      await enrichCuesWithAi(cues.slice(i, i + chunkSize), apiKey);
+      await enrichCuesWithAi(cues.slice(i, i + chunkSize));
     }
     renderSubs();
     setActive(activeIdx >= 0 ? activeIdx : 0, { force: true });
