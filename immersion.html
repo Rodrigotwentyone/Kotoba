@@ -659,6 +659,43 @@ $('parseSubs').onclick = () => {
   renderSubs();
   setStatus(cues.length ? cues.length + ' righe caricate.' : 'Nessuna riga valida trovata.');
 };
+  async function enrichCuesWithAi(targetCues, apiKey, model = 'gemini-2.5-flash') {
+  if (!Array.isArray(targetCues) || !targetCues.length || !apiKey) return;
+
+  const payload = targetCues.map((c, i) => ({
+    i,
+    jp: c.jp || ''
+  }));
+
+  const prompt = [
+    'Per ogni riga giapponese restituisci SOLO un array JSON (senza markdown) con:',
+    '- i: indice originale',
+    '- it: traduzione naturale in italiano',
+    '- hira: lettura completa in hiragana (senza kanji)',
+    'Righe: ' + JSON.stringify(payload)
+  ].join('\n');
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }]
+    })
+  });
+  const json = await res.json();
+  const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  const clean = rawText.replace(/^```json\s*|\s*```$/g, '').trim();
+  const items = JSON.parse(clean);
+
+  if (!Array.isArray(items)) return;
+  for (const item of items) {
+    const cue = targetCues[item.i];
+    if (!cue) continue;
+    if (item.it) cue.it = item.it;
+    if (item.hira) cue.reading = item.hira;
+  }
+}
 $('aiTranslate').onclick = async () => {
   if(!cues.length){ setStatus('Applica prima i sottotitoli.'); return; }
   setStatus('Traduco le righe con Gemini…');
@@ -668,6 +705,26 @@ $('aiTranslate').onclick = async () => {
     txt.split('\n').forEach(l=>{
       const m = l.trim().match(/^(\d+)\|(.+)$/);
       if(m){ const idx = Number(m[1])-1; if(cues[idx]) cues[idx].it = m[2].trim(); }
+      const apiKey =
+  localStorage.getItem('kotoba_gemini_key') ||
+  localStorage.getItem('gemini_api_key') ||
+  localStorage.getItem('GEMINI_API_KEY') ||
+  '';
+
+if (!apiKey) {
+  setStatus('Inserisci prima la API key Gemini.');
+  return;
+}
+
+const chunkSize = 30;
+for (let i = 0; i < cues.length; i += chunkSize) {
+  setStatus(`Traduco e aggiungo hiragana (${Math.min(i + chunkSize, cues.length)}/${cues.length})…`);
+  await enrichCuesWithAi(cues.slice(i, i + chunkSize), apiKey);
+}
+
+renderSubs();
+setActive(activeIdx >= 0 ? activeIdx : 0, { force: true });
+setStatus('✅ Traduzioni e hiragana aggiornati.');
     });
     renderSubs();
     setStatus('✅ Traduzioni aggiornate.');
