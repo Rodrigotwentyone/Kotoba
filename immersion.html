@@ -620,13 +620,11 @@ $('exitFs').onclick = async () => {
   stage.classList.remove('theater');
   if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
 };
-```[cite: 1]
 
-Per sicurezza, aggiungi anche un controllo rapido se l'utente esce dal fullscreen nativo con `ESC` o dai controlli del browser, così `theater` non resta mai agganciata:
-
-```javascript
 document.addEventListener('fullscreenchange', () => {
-  if (!document.fullscreenElement) $('stage')?.classList.remove('theater');
+  if (!document.fullscreenElement && $('stage')) {
+    $('stage').classList.remove('theater');
+  }
 });
 $('toggleSubBox').onclick = () => {
   const b = $('subBox'); b.style.display = b.style.display==='none' ? 'flex' : 'none';
