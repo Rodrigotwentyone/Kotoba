@@ -655,7 +655,7 @@ $('parseSubs').onclick = () => {
   renderSubs();
   setStatus(cues.length ? cues.length + ' righe caricate.' : 'Nessuna riga valida trovata.');
 };
-  async function enrichCuesWithAi(targetCues, apiKey, model = 'gemini-2.5-flash') {
+  async function enrichCuesWithAi(targetCues, apiKey) {
   if (!Array.isArray(targetCues) || !targetCues.length || !apiKey) return;
 
   const payload = targetCues.map((c, i) => ({
@@ -664,34 +664,64 @@ $('parseSubs').onclick = () => {
   }));
 
   const prompt = [
-    'Per ogni riga giapponese restituisci SOLO un array JSON (senza markdown) con:',
+    'Per ogni riga giapponese restituisci SOLO un array JSON valido (senza markdown) con:',
     '- i: indice originale',
     '- it: traduzione naturale in italiano',
     '- hira: lettura completa in hiragana (senza kanji)',
     'Righe: ' + JSON.stringify(payload)
   ].join('\n');
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }]
-    })
-  });
-  const json = await res.json();
-  const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  const clean = rawText.replace(/^```json\s*|\s*```$/g, '').trim();
-  const items = JSON.parse(clean);
+  const models = ['gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+  let lastErr = '';
+  let items = null;
 
-  if (!Array.isArray(items)) return;
+  for (const model of models) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }]
+        })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        lastErr = `${model}: ${(json.error && json.error.message) || res.status}`;
+        continue;
+      }
+      const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const cleaned = rawText
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+      const match = cleaned.match(/\[[\s\S]*\]/);
+      const parsed = JSON.parse(match ? match[0] : cleaned);
+      if (Array.isArray(parsed)) {
+        items = parsed;
+        break;
+      }
+      lastErr = `${model}: formato JSON non array`;
+    } catch (e) {
+      lastErr = `${model}: ${e.message}`;
+    }
+  }
+
+  if (!items) {
+    throw new Error(lastErr || 'Nessuna risposta valida da Gemini');
+  }
+
   for (const item of items) {
-    const cue = targetCues[item.i];
+    const idx = Number(item.i);
+    const cue = Number.isInteger(idx) ? targetCues[idx] : null;
     if (!cue) continue;
-    if (item.it) cue.it = item.it;
-    if (item.hira) cue.reading = item.hira;
+    const itVal = item.it ?? item.translation ?? item.ita ?? '';
+    const hiraVal = item.hira ?? item.reading ?? item.kana ?? '';
+    if (typeof itVal === 'string' && itVal.trim()) cue.it = itVal.trim();
+    if (typeof hiraVal === 'string' && hiraVal.trim()) cue.reading = hiraVal.trim();
   }
 }
+
 $('aiTranslate').onclick = async () => {
   if (!cues.length) { setStatus('Applica prima i sottotitoli.'); return; }
   setStatus('Traduco e aggiungo hiragana con Gemini…');
@@ -708,7 +738,7 @@ $('aiTranslate').onclick = async () => {
     const chunkSize = 30;
     for (let i = 0; i < cues.length; i += chunkSize) {
       setStatus(`Traduco e aggiungo hiragana (${Math.min(i + chunkSize, cues.length)}/${cues.length})…`);
-      await enrichCuesWithAi(cues.slice(i, i + chunkSize));
+      await enrichCuesWithAi(cues.slice(i, i + chunkSize), apiKey);
     }
     renderSubs();
     setActive(activeIdx >= 0 ? activeIdx : 0, { force: true });
