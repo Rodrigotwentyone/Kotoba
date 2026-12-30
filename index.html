@@ -476,23 +476,69 @@ body::before{content:'';position:fixed;top:0;left:0;right:0;height:env(safe-area
   --fc-accent: #7aa2ff;
 }
 
+/* Top bar compatta e senza overflow su iPhone */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: calc(10px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left));
+  background: color-mix(in srgb, var(--fc-bg, #111318) 86%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--fc-border, rgba(255, 255, 255, 0.1));
+}
+
 .top-acts {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-wrap: nowrap;
   align-items: center;
-  padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+  gap: 6px;
+  padding: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  max-width: 100%;
+}
+.top-acts::-webkit-scrollbar {
+  display: none;
 }
 
 .top-pill {
-  min-height: 40px;
-  padding: 0 14px;
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 12px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 14px;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  border: 1px solid var(--fc-border, rgba(255, 255, 255, 0.12));
+  background: var(--fc-card, #1a1e27);
+  color: var(--fc-text, #f3f5f9);
+  text-decoration: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+.top-pill.is-accent {
+  border-color: color-mix(in srgb, var(--fc-accent, #7aa2ff) 45%, transparent);
+  background: color-mix(in srgb, var(--fc-accent, #7aa2ff) 16%, var(--fc-card, #1a1e27));
+  color: var(--fc-accent, #7aa2ff);
+}
+
+/* Su schermi stretti accorcia l'etichetta del contatore per non rubare spazio */
+@media (max-width: 420px) {
+  .top-pill {
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
 }
 
 /* Evita lo zoom automatico di iOS Safari sugli input */
@@ -603,6 +649,14 @@ input, textarea, select {
   box-sizing: border-box;
 }
 .fc-add input.full { grid-column: 1 / -1; }
+.fc-handle {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  margin: 0 auto 4px;
+  flex: 0 0 auto;
+}
 </style>
 </head>
 <body>
@@ -4570,139 +4624,202 @@ document.getElementById('kwCopy').onclick = async () => {
   };
 
   function updateBadge() {
-    const btn = document.getElementById('fcOpenBtn');
-    if (!btn) return;
-    const n = loadFC().length;
-    btn.textContent = n ? `📇 Flashcard (${n})` : '📇 Flashcard';
+  const btn = document.getElementById('fcOpenBtn');
+  if (!btn) return;
+  const n = loadFC().length;
+  btn.textContent = n ? `📇 (${n})` : '📇 Carte';
+  btn.setAttribute('aria-label', n ? `Flashcard (${n})` : 'Flashcard');
+}
+
+function ensureBtn() {
+  const acts = document.querySelector('.top-acts');
+  if (!acts) return;
+
+  // Normalizza il link Immersion se presente
+  const imm = acts.querySelector('a[href="immersion.html"]');
+  if (imm) {
+    imm.classList.add('top-pill', 'is-accent');
+    imm.textContent = '🎬';
+    imm.title = 'Immersion';
+    imm.setAttribute('aria-label', 'Immersion');
+    imm.style.cssText = '';
   }
 
-  function ensureBtn() {
-    const acts = document.querySelector('.top-acts');
-    if (!acts || document.getElementById('fcOpenBtn')) return;
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.id = 'fcOpenBtn';
-    b.className = 'top-pill';
-    b.style.cursor = 'pointer';
-    b.style.fontWeight = '650';
-    b.onclick = openModal;
-    acts.prepend(b);
-    updateBadge();
-  }
+  if (document.getElementById('fcOpenBtn')) return;
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.id = 'fcOpenBtn';
+  b.className = 'top-pill';
+  b.onclick = openModal;
+  acts.prepend(b);
+  updateBadge();
+}
 
   function ensureModal() {
-    if (document.getElementById('fcOverlay')) return;
-    const ov = document.createElement('div');
-    ov.id = 'fcOverlay';
-    ov.innerHTML = `
-      <div id="fcSheet" role="dialog" aria-modal="true" aria-label="Le mie flashcard">
-        <div class="fc-head">
-          <h3>📇 Le mie flashcard</h3>
-          <button type="button" class="fc-btn" id="fcClose" style="flex:0 0 auto;padding:0 14px;">Chiudi</button>
-        </div>
-
-        <div id="fcStage" class="fc-card"></div>
-
-        <div class="fc-row">
-          <button type="button" class="fc-btn" id="fcPrev">←</button>
-          <button type="button" class="fc-btn primary" id="fcFlip">Gira</button>
-          <button type="button" class="fc-btn" id="fcNext">→</button>
-        </div>
-
-        <div class="fc-row">
-          <button type="button" class="fc-btn danger" id="fcDel">Elimina questa</button>
-          <button type="button" class="fc-btn" id="fcCount" disabled>0 / 0</button>
-        </div>
-
-        <div class="fc-add">
-          <input id="fcInW" placeholder="Parola o kanji (es. 図書館)">
-          <input id="fcInR" placeholder="Lettura (es. としょかん)">
-          <input id="fcInM" class="full" placeholder="Significato (es. biblioteca)">
-          <button type="button" class="fc-btn primary full" id="fcAddBtn" style="grid-column:1 / -1;">＋ Aggiungi flashcard</button>
-        </div>
+  if (document.getElementById('fcOverlay')) return;
+  const ov = document.createElement('div');
+  ov.id = 'fcOverlay';
+  ov.innerHTML = `
+    <div id="fcSheet" role="dialog" aria-modal="true" aria-label="Le mie flashcard">
+      <div class="fc-handle" aria-hidden="true"></div>
+      <div class="fc-head">
+        <h3>📇 Le mie flashcard</h3>
+        <button type="button" class="fc-btn" id="fcClose" style="flex:0 0 auto;padding:0 14px;">Chiudi</button>
       </div>
-    `;
-    document.body.appendChild(ov);
 
-    ov.onclick = e => { if (e.target === ov) ov.classList.remove('open'); };
-    document.getElementById('fcClose').onclick = () => ov.classList.remove('open');
-    document.getElementById('fcStage').onclick = () => { flipped = !flipped; renderCard(); };
-    document.getElementById('fcFlip').onclick = () => { flipped = !flipped; renderCard(); };
+      <div id="fcStage" class="fc-card"></div>
 
-    document.getElementById('fcPrev').onclick = () => {
-      const list = loadFC(); if (!list.length) return;
-      idx = (idx - 1 + list.length) % list.length; flipped = false; renderCard();
-    };
-    document.getElementById('fcNext').onclick = () => {
-      const list = loadFC(); if (!list.length) return;
-      idx = (idx + 1) % list.length; flipped = false; renderCard();
-    };
-    document.getElementById('fcDel').onclick = () => {
-      const list = loadFC(); if (!list.length) return;
-      list.splice(idx, 1);
-      saveFC(list);
-      idx = Math.max(0, Math.min(idx, list.length - 1));
-      flipped = false;
-      updateBadge();
-      renderCard();
-    };
-    document.getElementById('fcAddBtn').onclick = () => {
-      const w = document.getElementById('fcInW').value.trim();
-      const r = document.getElementById('fcInR').value.trim();
-      const m = document.getElementById('fcInM').value.trim();
-      if (!w) return;
-      window.addAutoFlashcard(w, r, m, 'manuale');
-      document.getElementById('fcInW').value = '';
-      document.getElementById('fcInR').value = '';
-      document.getElementById('fcInM').value = '';
-      idx = 0; flipped = false; renderCard();
-    };
-  }
+      <div class="fc-row">
+        <button type="button" class="fc-btn" id="fcPrev">←</button>
+        <button type="button" class="fc-btn primary" id="fcFlip">Gira</button>
+        <button type="button" class="fc-btn" id="fcSpeak" aria-label="Ascolta pronuncia">🔊</button>
+        <button type="button" class="fc-btn" id="fcNext">→</button>
+      </div>
 
-  function renderCard() {
-    const stage = document.getElementById('fcStage');
-    const count = document.getElementById('fcCount');
+      <div class="fc-row">
+        <button type="button" class="fc-btn danger" id="fcDel">Elimina questa</button>
+        <button type="button" class="fc-btn danger" id="fcClearAll" style="display:none;">Svuota tutto</button>
+        <button type="button" class="fc-btn" id="fcCount" disabled>0 / 0</button>
+      </div>
+
+      <div class="fc-add">
+        <input id="fcInW" placeholder="Parola o kanji (es. 図書館)">
+        <input id="fcInR" placeholder="Lettura (es. としょかん)">
+        <input id="fcInM" class="full" placeholder="Significato (es. biblioteca)">
+        <button type="button" class="fc-btn primary full" id="fcAddBtn" style="grid-column:1 / -1;">＋ Aggiungi flashcard</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(ov);
+
+  ov.onclick = e => { if (e.target === ov) ov.classList.remove('open'); };
+  document.getElementById('fcClose').onclick = () => ov.classList.remove('open');
+  document.getElementById('fcStage').onclick = () => { flipped = !flipped; renderCard(); };
+  document.getElementById('fcFlip').onclick = () => { flipped = !flipped; renderCard(); };
+
+  document.getElementById('fcSpeak').onclick = e => {
+    e.stopPropagation();
     const list = loadFC();
-    stage.innerHTML = '';
+    if (!list.length) return;
+    const c = list[Math.min(idx, list.length - 1)];
+    const text = ((c && (c.w || c.r)) || '').trim();
+    if (!text || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ja-JP';
+    const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+    const jaVoice = voices.find(v => /^ja/i.test(v.lang));
+    if (jaVoice) u.voice = jaVoice;
+    window.speechSynthesis.speak(u);
+  };
 
-    if (!list.length) {
-      const p = document.createElement('div');
-      p.className = 'fc-mean';
-      p.textContent = 'Nessuna flashcard ancora. Chiedi all’IA, cerca un kanji oppure aggiungila qui sotto.';
-      stage.appendChild(p);
-      count.textContent = '0 / 0';
+  document.getElementById('fcPrev').onclick = () => {
+    const list = loadFC(); if (!list.length) return;
+    idx = (idx - 1 + list.length) % list.length; flipped = false; renderCard();
+  };
+  document.getElementById('fcNext').onclick = () => {
+    const list = loadFC(); if (!list.length) return;
+    idx = (idx + 1) % list.length; flipped = false; renderCard();
+  };
+  document.getElementById('fcDel').onclick = () => {
+    const list = loadFC(); if (!list.length) return;
+    list.splice(idx, 1);
+    saveFC(list);
+    idx = Math.max(0, Math.min(idx, list.length - 1));
+    flipped = false;
+    updateBadge();
+    renderCard();
+  };
+
+  let clearConfirmTimer = null;
+  const clearBtn = document.getElementById('fcClearAll');
+  clearBtn.onclick = () => {
+    if (!clearBtn.dataset.armed) {
+      clearBtn.dataset.armed = '1';
+      clearBtn.textContent = 'Conferma svuota';
+      clearTimeout(clearConfirmTimer);
+      clearConfirmTimer = setTimeout(() => {
+        delete clearBtn.dataset.armed;
+        clearBtn.textContent = 'Svuota tutto';
+      }, 3000);
       return;
     }
+    clearTimeout(clearConfirmTimer);
+    delete clearBtn.dataset.armed;
+    clearBtn.textContent = 'Svuota tutto';
+    saveFC([]);
+    idx = 0;
+    flipped = false;
+    updateBadge();
+    renderCard();
+  };
 
-    idx = Math.min(idx, list.length - 1);
-    const c = list[idx];
+  document.getElementById('fcAddBtn').onclick = () => {
+    const w = document.getElementById('fcInW').value.trim();
+    const r = document.getElementById('fcInR').value.trim();
+    const m = document.getElementById('fcInM').value.trim();
+    if (!w) return;
+    window.addAutoFlashcard(w, r, m, 'manuale');
+    document.getElementById('fcInW').value = '';
+    document.getElementById('fcInR').value = '';
+    document.getElementById('fcInM').value = '';
+    idx = 0; flipped = false; renderCard();
+  };
+}
 
-    const tag = document.createElement('div');
-    tag.className = 'fc-tag';
-    tag.textContent = `${c.src || 'salvata'} · tocca per girare`;
-    stage.appendChild(tag);
+  function renderCard() {
+  const stage = document.getElementById('fcStage');
+  const count = document.getElementById('fcCount');
+  const clearAllBtn = document.getElementById('fcClearAll');
+  const list = loadFC();
+  stage.innerHTML = '';
 
-    const jp = document.createElement('div');
-    jp.className = 'fc-jp';
-    jp.lang = 'ja';
-    jp.textContent = c.w;
-    stage.appendChild(jp);
-
-    if (flipped) {
-      if (c.r) {
-        const r = document.createElement('div');
-        r.className = 'fc-read';
-        r.textContent = c.r;
-        stage.appendChild(r);
-      }
-      const m = document.createElement('div');
-      m.className = 'fc-mean';
-      m.textContent = c.m || 'Nessun significato salvato';
-      stage.appendChild(m);
+  if (clearAllBtn) {
+    clearAllBtn.style.display = list.length > 1 ? '' : 'none';
+    if (list.length <= 1) {
+      delete clearAllBtn.dataset.armed;
+      clearAllBtn.textContent = 'Svuota tutto';
     }
-
-    count.textContent = `${idx + 1} / ${list.length}`;
   }
+
+  if (!list.length) {
+    const p = document.createElement('div');
+    p.className = 'fc-mean';
+    p.textContent = 'Nessuna flashcard ancora. Chiedi all’IA, cerca un kanji oppure aggiungila qui sotto.';
+    stage.appendChild(p);
+    count.textContent = '0 / 0';
+    return;
+  }
+
+  idx = Math.min(idx, list.length - 1);
+  const c = list[idx];
+
+  const tag = document.createElement('div');
+  tag.className = 'fc-tag';
+  tag.textContent = `${c.src || 'salvata'} · tocca per girare`;
+  stage.appendChild(tag);
+
+  const jp = document.createElement('div');
+  jp.className = 'fc-jp';
+  jp.lang = 'ja';
+  jp.textContent = c.w;
+  stage.appendChild(jp);
+
+  if (flipped) {
+    if (c.r) {
+      const r = document.createElement('div');
+      r.className = 'fc-read';
+      r.textContent = c.r;
+      stage.appendChild(r);
+    }
+    const m = document.createElement('div');
+    m.className = 'fc-mean';
+    m.textContent = c.m || 'Nessun significato salvato';
+    stage.appendChild(m);
+  }
+
+  count.textContent = `${idx + 1} / ${list.length}`;
+}
 
   function openModal() {
     ensureModal();
@@ -4733,7 +4850,62 @@ document.getElementById('kwCopy').onclick = async () => {
       });
     }
   }
+(function () {
+    let lastTypedAi = '';
 
+    function getAiInput() {
+      return (
+        document.getElementById('aiInput') ||
+        document.querySelector('#aiBox textarea, #aiBox input, [id*="ai"] textarea, [id*="ai"] input')
+      );
+    }
+
+    // Memorizza l'ultimo testo digitato (o incollato) prima che l'app lo svuoti
+    document.addEventListener('input', (e) => {
+      const inp = getAiInput();
+      if (inp && e.target === inp) {
+        const val = inp.value.trim();
+        if (val) lastTypedAi = val;
+      }
+    }, true);
+
+    function saveCurrentAiQuery(src) {
+      const inp = getAiInput();
+      const q = (inp ? inp.value.trim() : '') || lastTypedAi;
+      if (q && typeof window.addAutoFlashcard === 'function') {
+        window.addAutoFlashcard(q, '', '', src || 'IA');
+      }
+    }
+
+    // 1. Intercetta click su invio IA (qualsiasi id tipo aiSend / kwAiWord / kwCheck)
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest && e.target.closest('#aiSend, #kwAiWord, #kwCheck, [id*="aiSend"], [data-ai-send]');
+      if (!btn || btn.disabled) return;
+      saveCurrentAiQuery(btn.id === 'kwCheck' ? 'IA check' : 'IA');
+    }, true);
+
+    // 2. Intercetta Invio da tastiera dentro l'input dell'IA (senza Shift+Invio)
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.shiftKey) return;
+      const inp = getAiInput();
+      if (inp && e.target === inp) {
+        saveCurrentAiQuery('IA');
+      }
+    }, true);
+
+    // 3. Fallback: se la risposta IA appare in un contenitore, salva l'ultima domanda nota
+    const box = document.getElementById('aiRes') || document.querySelector('.ai-msgs');
+    if (box) {
+      let lastText = '';
+      const obs = new MutationObserver(() => {
+        const t = (box.textContent || '').trim();
+        if (!t || t === lastText || /sto scrivendo|thinking/i.test(t)) return;
+        lastText = t;
+        saveCurrentAiQuery('IA');
+      });
+      obs.observe(box, { childList: true, subtree: true, characterData: true });
+    }
+  })();
   ensureBtn();
   hookAutoSave();
   document.addEventListener('DOMContentLoaded', () => { ensureBtn(); hookAutoSave(); });
