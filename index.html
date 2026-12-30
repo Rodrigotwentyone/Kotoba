@@ -4627,17 +4627,17 @@ document.getElementById('kwCopy').onclick = async () => {
   const btn = document.getElementById('fcOpenBtn');
   if (!btn) return;
   const n = loadFC().length;
-  btn.textContent = n ? `📇 (${n})` : '📇 Carte';
-  btn.setAttribute('aria-label', n ? `Flashcard (${n})` : 'Flashcard');
+  const txt = n ? `📇 (${n})` : '📇 Carte';
+  if (btn.textContent !== txt) btn.textContent = txt;
 }
 
 function ensureBtn() {
   const acts = document.querySelector('.top-acts');
   if (!acts) return;
 
-  // Normalizza il link Immersion se presente
   const imm = acts.querySelector('a[href="immersion.html"]');
-  if (imm) {
+  if (imm && !imm.dataset.styled) {
+    imm.dataset.styled = '1';
     imm.classList.add('top-pill', 'is-accent');
     imm.textContent = '🎬';
     imm.title = 'Immersion';
@@ -4909,8 +4909,15 @@ function ensureBtn() {
   ensureBtn();
   hookAutoSave();
   document.addEventListener('DOMContentLoaded', () => { ensureBtn(); hookAutoSave(); });
-  new MutationObserver(() => { ensureBtn(); hookAutoSave(); })
-    .observe(document.documentElement, { childList: true, subtree: true });
+  let fcTimer = null;
+const fcObs = new MutationObserver(() => {
+  clearTimeout(fcTimer);
+  fcTimer = setTimeout(() => {
+    ensureBtn();
+    hookAutoSave();
+  }, 150);
+});
+fcObs.observe(document.documentElement, { childList: true, subtree: true });
 })();
 document.addEventListener('click', (e) => {
   const goBtn = e.target.closest && e.target.closest('#kjGo');
