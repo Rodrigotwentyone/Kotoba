@@ -609,6 +609,8 @@ input, textarea, select {
   color: var(--fc-muted);
   opacity: 0.8;
 }
+.fc-card ruby { ruby-position: over; }
+.fc-card rt { font-size: 14px; font-weight: 500; color: var(--fc-accent); letter-spacing: 0.04em; }
 
 .fc-row {
   display: flex;
@@ -4817,23 +4819,33 @@ function ensureBtn() {
   stage.appendChild(tag);
 
   const jp = document.createElement('div');
-  jp.className = 'fc-jp';
-  jp.lang = 'ja';
-  jp.textContent = c.w;
-  stage.appendChild(jp);
+jp.className = 'fc-jp';
+jp.lang = 'ja';
 
-  if (flipped) {
-    if (c.r) {
-      const r = document.createElement('div');
-      r.className = 'fc-read';
-      r.textContent = c.r;
-      stage.appendChild(r);
-    }
-    const m = document.createElement('div');
-    m.className = 'fc-mean';
-    m.textContent = c.m || 'Nessun significato salvato';
-    stage.appendChild(m);
+if (c.r && c.r !== c.w) {
+  const ruby = document.createElement('ruby');
+  ruby.textContent = c.w;
+  const rt = document.createElement('rt');
+  rt.textContent = c.r;
+  ruby.appendChild(rt);
+  jp.appendChild(ruby);
+} else {
+  jp.textContent = c.w;
+}
+stage.appendChild(jp);
+
+if (flipped) {
+  if (c.r) {
+    const r = document.createElement('div');
+    r.className = 'fc-read';
+    r.textContent = c.r;
+    stage.appendChild(r);
   }
+  const m = document.createElement('div');
+  m.className = 'fc-mean';
+  m.textContent = c.m || 'Nessun significato salvato';
+  stage.appendChild(m);
+}
 
   count.textContent = `${idx + 1} / ${list.length}`;
 }
@@ -4844,9 +4856,138 @@ function ensureBtn() {
     renderCard();
     document.getElementById('fcOverlay').classList.add('open');
   }
+function cleanSingleTranslation(res, fallback) {
+  const firstLine = (res || '')
+    .split(/\r?\n/)[0]
+    .split('|')[0]
+    .replace(/^[\s"'`“”‘’\-–—•*]+|["'`“”‘’.,!?。、]+$/g, '')
+    .replace(/（[^）]*）|\([^)]*\)/g, '')
+    .trim();
+  return firstLine || fallback;
+}
 
+function parseWordAndReading(raw, fallbackWord) {
+  const txt = String(raw || '').trim();
+  const mWord = txt.match(/WORD:\s*([^\n|]+)/i);
+  const mRead = txt.match(/READING:\s*([^\n|]+)/i);
+
+  let word = (mWord ? mWord[1] : cleanSingleTranslation(txt, fallbackWord))
+    .replace(/（[^）]*）|\([^)]*\)/g, '')
+    .trim();
+  let reading = (mRead ? mRead[1] : '')
+    .replace(/^[\s"'`“”‘’\-–—•*]+|["'`“”‘’.,!?。、]+$/g, '')
+    .trim();
+
+  if (!reading && typeof romajiToHiragana === 'function' && /^[a-zA-Z\s'-]+$/.test(fallbackWord || '')) {
+    reading = romajiToHiragana(fallbackWord);
+  }
+  return { word: word || fallbackWord, reading };
+}
+
+function isChatJpPromptText(p) {
+  const s = String(p || '');
+  return (
+    /Japanese tutor/i.test(s) ||
+    /up to 4 key Japanese/i.test(s) ||
+    /JAPANESE\|HIRAGANA/i.test(s) ||
+    /suitable for Instagram\/WhatsApp chat/i.test(s) ||
+    /chat\s*jp/i.test(s) ||
+    /suggestions/i.test(s) && /japanese/i.test(s)
+  );
+}
+
+function wrapCallGeminiOnce() {
+  if (typeof window.callGemini === 'function' && !window.callGemini.__singleWordWrapped) {
+    const orig = window.callGemini;
+    const wrapped = async function (prompt, ...rest) {
+      const p = String(prompt || '');
+      if (!isChatJpPromptText(p)) return orig.call(this, prompt, ...rest);
+
+      const quoted = p.match(/"([^"]+)"/);
+      const afterMsg = p.split(/Message:\s*/i)[1];
+      const userText = (quoted ? quoted[1] : (afterMsg || p)).trim();
+      const strictPrompt =
+        'Translate ONLY this text into ONE single natural casual Japanese word or short phrase. ' +
+        'Respond strictly on two lines:\n' +
+        'WORD: <kanji or kana only>\n' +
+        'READING: <hiragana furigana only>\n' +
+        'No alternatives, no romaji, no bullets, no explanations. Text: ' + userText;
+
+      const raw = await orig.call(this, strictPrompt, ...rest);
+      const parsed = parseWordAndReading(raw, userText);
+      window.__lastChatJpPair = parsed;
+      return parsed.word;
+    };
+    wrapped.__singleWordWrapped = true;
+    window.callGemini = wrapped;
+  }
+
+  if (typeof window.fetch === 'function' && !window.fetch.__kotobaJpWrapped) {
+    const origFetch = window.fetch.bind(window);
+    const wrappedFetch = async function (input, init) {
+      let isChatJpFetch = false;
+      let userText = '';
+      try {
+        const url = typeof input === 'string' ? input : (input && input.url) || '';
+        if (url.includes('generativelanguage.googleapis.com') && init && typeof init.body === 'string') {
+          const body = JSON.parse(init.body);
+          const parts = body?.contents?.[0]?.parts;
+          const textPart = Array.isArray(parts) ? parts.find(pt => typeof pt.text === 'string') : null;
+          if (textPart && isChatJpPromptText(textPart.text)) {
+            isChatJpFetch = true;
+            const quoted = textPart.text.match(/"([^"]+)"/);
+            const afterMsg = textPart.text.split(/Message:\s*/i)[1];
+            userText = (quoted ? quoted[1] : (afterMsg || textPart.text)).trim();
+            textPart.text =
+              'Translate ONLY this text into ONE single natural casual Japanese word or short phrase. ' +
+              'Respond strictly on two lines:\n' +
+              'WORD: <kanji or kana only>\n' +
+              'READING: <hiragana furigana only>\n' +
+              'No alternatives, no romaji, no bullets, no explanations. Text: ' + userText;
+            init = Object.assign({}, init, { body: JSON.stringify(body) });
+          }
+        }
+      } catch (_) {}
+
+      const res = await origFetch(input, init);
+      if (!isChatJpFetch) return res;
+
+      try {
+        const data = await res.clone().json();
+        const cand = data?.candidates?.[0]?.content?.parts?.[0];
+        if (cand && typeof cand.text === 'string') {
+          const parsed = parseWordAndReading(cand.text, userText);
+          window.__lastChatJpPair = parsed;
+
+          if (typeof window.addAutoFlashcard === 'function' && parsed.word) {
+            window.addAutoFlashcard(
+              parsed.word,
+              parsed.reading,
+              userText && userText !== parsed.word ? userText : '',
+              'Chat JP'
+            );
+          }
+
+          // Restituisce un formato pulito che non fa scattare "formato diverso"
+          cand.text = `${parsed.word}|${parsed.reading || parsed.word}`;
+          return new Response(JSON.stringify(data), {
+            status: res.status,
+            statusText: res.statusText,
+            headers: res.headers
+          });
+        }
+      } catch (_) {}
+      return res;
+    };
+    wrappedFetch.__kotobaJpWrapped = true;
+    window.fetch = wrappedFetch;
+  }
+}
   // Aggancio automatico ai tasti IA (#kwAiWord, #kwCheck) già presenti
   function hookAutoSave() {
+    if (typeof wrapCallGeminiOnce === 'function') {
+  try { wrapCallGeminiOnce(); } catch (_) {}
+}
     const aiBtn = document.getElementById('kwAiWord');
     if (aiBtn && !aiBtn.dataset.fcHooked) {
       aiBtn.dataset.fcHooked = '1';
@@ -4923,8 +5064,11 @@ function ensureBtn() {
       obs.observe(box, { childList: true, subtree: true, characterData: true });
     }
   })();
-  ensureBtn();
-  hookAutoSave();
+  if (typeof wrapCallGeminiOnce === 'function') {
+  try { wrapCallGeminiOnce(); } catch (_) {}
+}
+try { ensureBtn(); } catch (_) {}
+try { hookAutoSave(); } catch (_) {}
   document.addEventListener('DOMContentLoaded', () => { ensureBtn(); hookAutoSave(); });
   let fcTimer = null;
 const fcObs = new MutationObserver(() => {
@@ -5098,7 +5242,11 @@ document.addEventListener('click', (e) => {
         const word = kana || text;
         const reading = isRomaji ? kana : '';
         if (typeof window.addAutoFlashcard === 'function') {
-          window.addAutoFlashcard(word, reading, '', 'Chat JP');
+          const pair = window.__lastChatJpPair || {};
+          const reading = pair.word === jpWord && pair.reading
+          ? pair.reading
+          : (isRomajiOnly(word) ? romajiToHiragana(word) : '');
+          window.addAutoFlashcard(jpWord, reading, word !== jpWord ? word : '', 'Chat JP');
           showToast(targetBar, 'Salvata ✓');
         }
       };
@@ -5108,6 +5256,128 @@ document.addEventListener('click', (e) => {
     ensureChatJpFlashcardBtn();
     setTimeout(ensureChatJpFlashcardBtn, 400);
   })();
+})();
+(function () {
+  function isRomajiOnly(s) {
+    return /^[a-zA-Z\s'\-?!.,]+$/.test((s || '').trim());
+  }
+
+  function extractSingleWord(host, inp) {
+    const sel = (window.getSelection ? window.getSelection().toString() : '').trim();
+    if (sel && !/\s/.test(sel)) return sel;
+
+    // Se c'è un chip/suggerimento selezionato o attivo, prendi solo la sua parola principale
+    const activeChip = host && host.querySelector('.kw-chip.active, .kw-chip[aria-pressed="true"], .ai-chip.active');
+    if (activeChip) {
+      const firstToken = (activeChip.querySelector('b')?.textContent || activeChip.textContent || '')
+        .split('|')[0]
+        .trim()
+        .split(/\s+/)[0];
+      if (firstToken) return firstToken;
+    }
+
+    const raw = (inp ? inp.value : '').trim();
+    if (!raw) return '';
+    // Prende solo l'ultima parola/token (evita di trascinarsi tutta la frase o i suggerimenti)
+    const parts = raw.split(/[\s,;/|]+/).filter(Boolean);
+    return parts[parts.length - 1] || raw;
+  }
+
+  function cleanSingleTranslation(res, fallback) {
+  const firstLine = (res || '')
+    .split(/\r?\n/)[0]
+    .split('|')[0]
+    .replace(/^[\s"'`“”‘’\-–—•*]+|["'`“”‘’.,!?。、]+$/g, '')
+    .replace(/（[^）]*）|\([^)]*\)/g, '')
+    .trim();
+  return firstLine || fallback;
+}
+
+function wrapCallGeminiOnce() {
+  if (typeof window.callGemini !== 'function' || window.callGemini.__singleWordWrapped) return;
+  const orig = window.callGemini;
+  const wrapped = async function (prompt, ...rest) {
+    const p = String(prompt || '');
+    const isChatJpMultiPrompt =
+      /Japanese tutor/i.test(p) ||
+      /up to 4 key Japanese/i.test(p) ||
+      /JAPANESE\|HIRAGANA/i.test(p) ||
+      /suitable for Instagram\/WhatsApp chat/i.test(p);
+
+    if (isChatJpMultiPrompt) {
+      const quoted = p.match(/"([^"]+)"/);
+      const afterMsg = p.split(/Message:\s*/i)[1];
+      const userText = (quoted ? quoted[1] : (afterMsg || p)).trim();
+      const strictPrompt =
+        'Translate ONLY this text into ONE single natural casual Japanese word or short phrase (kanji/hiragana). ' +
+        'Reply ONLY with that single translation. No alternatives, no readings, no romaji, no bullets, no explanations. Text: ' +
+        userText;
+      const raw = await orig.call(this, strictPrompt, ...rest);
+      return cleanSingleTranslation(raw, userText);
+    }
+    return orig.call(this, prompt, ...rest);
+  };
+  wrapped.__singleWordWrapped = true;
+  window.callGemini = wrapped;
+}
+
+  async function translateWordOnly(word) {
+    if (typeof window.callGemini === 'function') {
+      try {
+        const prompt =
+          'Translate ONLY this single Japanese romaji word into natural Japanese (kanji or hiragana). ' +
+          'Output strictly ONE word with NO readings, NO romaji, NO bullet points, NO explanations: ' + word;
+        const res = await window.callGemini(prompt);
+        return cleanSingleTranslation(res, typeof romajiToHiragana === 'function' ? romajiToHiragana(word) : word);
+      } catch (_) {}
+    }
+    return typeof romajiToHiragana === 'function' ? romajiToHiragana(word) : word;
+  }
+
+  async function handleWordSendIntercept(e, host, inp) {
+    if (!inp || inp.dataset.jpConverting === '1') return;
+    const word = extractSingleWord(host, inp);
+    if (!word || !isRomajiOnly(word)) return;
+
+    e.preventDefault();
+    e.stopImmediatePropagation();
+
+    inp.dataset.jpConverting = '1';
+    try {
+      const jpWord = await translateWordOnly(word);
+      // Sostituisce solo la parola (o la selezione), non tutti i suggerimenti
+      if (inp.value.trim() === word) {
+        inp.value = jpWord;
+      } else {
+        inp.value = inp.value.replace(new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$'), jpWord);
+      }
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+
+      const form = inp.closest('form');
+      const sendBtn = host && host.querySelector('button[type="submit"], [id*="send" i], [class*="send" i]');
+      if (form && typeof form.requestSubmit === 'function') {
+        form.requestSubmit(sendBtn || undefined);
+      } else if (sendBtn) {
+        sendBtn.click();
+      }
+    } finally {
+      delete inp.dataset.jpConverting;
+    }
+  }
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest && e.target.closest('button, [role="button"]');
+    if (!btn) return;
+    const label = (btn.textContent || btn.getAttribute('aria-label') || '').trim().toLowerCase();
+    if (!/^(invia|send|送信)$/.test(label) && !/send/i.test(btn.id || '')) return;
+
+    const host = btn.closest('section, div, form, #kwOverlay') || document.body;
+    const inp = host.querySelector('textarea, input[type="text"], input:not([type])');
+    const word = extractSingleWord(host, inp);
+    if (inp && word && isRomajiOnly(word)) {
+      handleWordSendIntercept(e, host, inp);
+    }
+  }, true);
 })();
 </script>
 </body>
