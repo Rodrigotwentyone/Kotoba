@@ -657,6 +657,23 @@ input, textarea, select {
   margin: 0 auto 4px;
   flex: 0 0 auto;
 }
+.jp-fc-btn {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--fc-border, rgba(255, 255, 255, 0.14));
+  background: color-mix(in srgb, var(--fc-accent, #7aa2ff) 14%, var(--fc-card, #1a1e27));
+  color: var(--fc-text, #f3f5f9);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.jp-fc-toast {
+  font-size: 12px;
+  color: var(--fc-accent, #7aa2ff);
+  margin-left: 6px;
+}
 </style>
 </head>
 <body>
@@ -4958,6 +4975,139 @@ document.addEventListener('click', (e) => {
   });
 
   obs.observe(box, { childList: true, subtree: true, characterData: true });
+  (function () {
+    // Fallback romaji -> hiragana (se il file ha già un convertitore, usalo prima)
+    const ROMA_MAP = [
+      ['kya','きゃ'],['kyu','きゅ'],['kyo','きょ'],['sha','しゃ'],['shu','しゅ'],['sho','しょ'],
+      ['cha','ちゃ'],['chu','ちゅ'],['cho','ちょ'],['nya','にゃ'],['nyu','にゅ'],['nyo','にょ'],
+      ['hya','ひゃ'],['hyu','ひゅ'],['hyo','ひょ'],['mya','みゃ'],['myu','みゅ'],['myo','みょ'],
+      ['rya','りゃ'],['ryu','りゅ'],['ryo','りょ'],['gya','ぎゃ'],['gyu','ぎゅ'],['gyo','ぎょ'],
+      ['ja','じゃ'],['ju','じゅ'],['jo','じょ'],['bya','びゃ'],['byu','びゅ'],['byo','びょ'],
+      ['pya','ぴゃ'],['pyu','ぴゅ'],['pyo','ぴょ'],['tsu','つ'],['chi','ち'],['shi','し'],
+      ['fu','ふ'],[' ka','か'],['ga','が'],['gi','ぎ'],['gu','ぐ'],['ge','げ'],['go','ご'],
+      ['sa','さ'],['si','し'],['su','す'],['se','せ'],['so','そ'],['za','ざ'],['ji','じ'],
+      ['zu','ず'],['ze','ぜ'],['zo','ぞ'],['ta','た'],['te','て'],['to','と'],['da','だ'],
+      ['de','で'],['do','ど'],['na','な'],['ni','に'],['nu','ぬ'],['ne','ね'],['no','んの'],
+      ['ha','ha'],['hi','ひ'],['he','へ'],['ho','ほ'],['ba','ば'],['bi','び'],['bu','ぶ'],
+      ['be','べ'],['bo','ぼ'],['pa','ぱ'],['pi','ぴ'],['pu','ぷ'],['pe','ぺ'],['po','ぽ'],
+      ['ma','ま'],['mi','み'],['mu','む'],['me','め'],['mo','も'],['ya','や'],['yu','ゆ'],
+      ['yo','よ'],['ra','ら'],['ri','り'],['ru','る'],['re','れ'],['ro','ろ'],['wa','わ'],
+      ['wo','を'],['nn','ん'],['ka','か'],['ki','き'],['ku','く'],['ke','け'],['ko','こ'],
+      ['a','あ'],['i','い'],['u','う'],['e','え'],['o','お']
+    ].map(([k, v]) => [k.trim(), v]);
+
+    function romajiToHiragana(str) {
+      if (typeof window.romajiToKana === 'function') return window.romajiToKana(str);
+      let s = (str || '').toLowerCase();
+      // Doppie consonanti -> っ
+      s = s.replace(/([bcdfghjklmpqrstvwxyz])\1/g, 'っ$1');
+      let out = '';
+      let i = 0;
+      while (i < s.length) {
+        const ch = s[i];
+        if (!/[a-z]/.test(ch)) { out += ch; i++; continue; }
+        if (ch === 'n' && (!s[i + 1] || (!/[aiueoyn]/.test(s[i + 1]) && s[i + 1] !== 'y'))) {
+          out += 'ん'; i++; continue;
+        }
+        let matched = false;
+        for (const [rom, hira] of ROMA_MAP) {
+          if (s.startsWith(rom, i)) {
+            out += hira;
+            i += rom.length;
+            matched = true;
+            break;
+          }
+        }
+        if (!matched) { out += ch; i++; }
+      }
+      return out;
+    }
+
+    function findChatJpContainer() {
+      // Cerca contenitori/barre legate a "chat jp" o al composer della chat
+      const nodes = Array.from(document.querySelectorAll('section, div, form, header'));
+      const byText = nodes.find(el => {
+        if (el.closest('#fcOverlay')) return false;
+        const txt = (el.dataset.tab || el.id || el.className || '').toLowerCase();
+        if (/chat.?jp|jp.?chat/.test(txt)) return true;
+        const heading = el.querySelector('h1,h2,h3,h4,button,[role="tab"]');
+        return heading && /chat\s*jp/i.test(heading.textContent || '');
+      });
+      if (byText) return byText;
+      return document.querySelector('#kwOverlay .kw-foot, #kwOverlay .kw-acts, .chat-bar, .composer');
+    }
+
+    function getChatJpInput(container) {
+      if (container) {
+        const inp = container.querySelector('textarea, input[type="text"], input:not([type])');
+        if (inp) return inp;
+      }
+      return document.querySelector('#kwOverlay textarea, textarea');
+    }
+
+    function getSelectedOrInputText(container) {
+      const sel = window.getSelection ? window.getSelection().toString().trim() : '';
+      if (sel) return sel;
+      const inp = getChatJpInput(container);
+      return inp ? inp.value.trim() : '';
+    }
+
+    function showToast(host, msg) {
+      if (!host) return;
+      let t = host.querySelector('.jp-fc-toast');
+      if (!t) {
+        t = document.createElement('span');
+        t.className = 'jp-fc-toast';
+        host.appendChild(t);
+      }
+      t.textContent = msg;
+      clearTimeout(t._tm);
+      t._tm = setTimeout(() => { t.remove(); }, 1800);
+    }
+
+    // 1. Conversione romaji -> hiragana quando si invia da chat jp
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.shiftKey) return;
+      const host = findChatJpContainer();
+      const inp = getChatJpInput(host);
+      if (!inp || e.target !== inp) return;
+      const raw = inp.value;
+      if (/^[a-zA-Z\s'\-?!.,]+$/.test(raw.trim())) {
+        inp.value = romajiToHiragana(raw);
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }, true);
+
+    // 2. Inietta il tasto "📇 Flashcard" nella zona chat jp
+    function ensureChatJpFlashcardBtn() {
+      const host = findChatJpContainer();
+      if (!host || host.querySelector('#jpToFcBtn')) return;
+      const targetBar =
+        host.querySelector('.kw-acts, .chat-actions, .row, .actions') || host;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'jpToFcBtn';
+      btn.className = 'jp-fc-btn';
+      btn.textContent = '📇 Invia a Flashcard';
+      btn.onclick = () => {
+        const text = getSelectedOrInputText(host);
+        if (!text) { showToast(targetBar, 'Scrivi o seleziona una parola'); return; }
+        const isRomaji = /^[a-zA-Z\s'\-?!.,]+$/.test(text);
+        const kana = isRomaji ? romajiToHiragana(text) : '';
+        const word = kana || text;
+        const reading = isRomaji ? kana : '';
+        if (typeof window.addAutoFlashcard === 'function') {
+          window.addAutoFlashcard(word, reading, '', 'Chat JP');
+          showToast(targetBar, 'Salvata ✓');
+        }
+      };
+      targetBar.appendChild(btn);
+    }
+
+    ensureChatJpFlashcardBtn();
+    setTimeout(ensureChatJpFlashcardBtn, 400);
+  })();
 })();
 </script>
 </body>
